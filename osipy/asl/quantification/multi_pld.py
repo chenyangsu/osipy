@@ -162,23 +162,32 @@ def _buxton_model_pcasl_batch(
     f_2d = f[xp.newaxis, :]  # (1, n_voxels)
     t1_app_2d = t1_app[xp.newaxis, :]  # (1, n_voxels)
 
-    # Three regions: pld < att, att <= pld < att+tau, pld >= att+tau
-    region1 = pld_2d < att_2d
-    region2 = (pld_2d >= att_2d) & (pld_2d < att_2d + tau)
-    # Region 2: during labeling
-    q2 = 1.0 - xp.exp(-(pld_2d - att_2d) / (t1_app_2d + 1e-10))
-    dm2 = 2.0 * m0_2d * f_2d * t1_app_2d * alpha * xp.exp(-att_2d / t1_blood) * q2
+    # Inflow time from start of labeling: t = PLD + tau (Buxton et al., 1998, Eq. 5)
+    t_2d = pld_2d + tau  # (n_plds, 1)
 
-    # Region 3: after labeling
+    # Blood equilibrium magnetization: M0b = M0t / lambda
+    m0b_2d = m0_2d / lam
+
+    # Three regions: t < att, att <= t < att + tau, t >= att + tau
+    region1 = t_2d < att_2d
+    region2 = (t_2d >= att_2d) & (t_2d < att_2d + tau)
+
+    # Region 2: bolus still arriving (att <= t < att + tau)
+    dt2 = xp.maximum(t_2d - att_2d, 0.0)
+    q2 = 1.0 - xp.exp(-dt2 / (t1_app_2d + 1e-10))
+    dm2 = 2.0 * m0b_2d * f_2d * t1_app_2d * alpha * xp.exp(-att_2d / t1_blood) * q2
+
+    # Region 3: full bolus arrived (t >= att + tau, i.e. pld >= att)
+    dt3 = xp.maximum(t_2d - tau - att_2d, 0.0)
     q3 = 1.0 - xp.exp(-tau / (t1_app_2d + 1e-10))
     dm3 = (
         2.0
-        * m0_2d
+        * m0b_2d
         * f_2d
         * t1_app_2d
         * alpha
         * xp.exp(-att_2d / t1_blood)
-        * xp.exp(-(pld_2d - tau - att_2d) / (t1_app_2d + 1e-10))
+        * xp.exp(-dt3 / (t1_app_2d + 1e-10))
         * q3
     )
 
